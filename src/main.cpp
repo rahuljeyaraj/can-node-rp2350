@@ -530,7 +530,8 @@ log_help(void)
 {
 	say("serial commands, each ended by Enter: s status; grid shows the"
 	    " grid's chain pattern; grid <corner> <way> [serp] sets the"
-	    " layout; grid check; grid off; h help\n");
+	    " layout; grid rot [ccw | 180] turns the picture; grid check;"
+	    " grid off; h help\n");
 }
 
 static void
@@ -575,9 +576,50 @@ layout_save(void)
 }
 
 /*
+ * grid rot [ccw | 180]
+ *
+ * Turns the picture a quarter turn clockwise, a quarter turn the other
+ * way or a half turn, as the viewer sees it. The new layout is kept, and
+ * the grid shows what it showed, turned.
+ */
+static void
+cmd_grid_rot(int argc, char **argv)
+{
+	struct grid_layout l;
+	unsigned turns;
+
+	turns = 0;
+	if (argc == 2)
+		turns = 1;
+	else if (argc == 3 && strcmp(argv[2], "180") == 0)
+		turns = 2;
+	else if (argc == 3 && strcmp(argv[2], "ccw") == 0)
+		turns = 3;
+	if (turns == 0) {
+		say("grid: rot turns the picture clockwise, rot ccw the other"
+		    " way and rot 180 half round\n");
+		return;
+	}
+	if (!grid_rotate(NODE_GRID, layout, turns, &l)) {
+		say("grid: no layout shows that turn\n");
+		return;
+	}
+	layout = l;
+	if (showing == SHOW_LANES)
+		redraw = true;
+	else
+		show_pattern();
+	log_layout("layout set to");
+	if (!layout_save())
+		say("grid: not kept for the next start\n");
+}
+
+/*
  * grid               the chain pattern, and how to read it
  * grid <corner> <way> [serp]
  *                    sets the layout, keeps it, and shows the check
+ * grid rot [ccw | 180]
+ *                    turns the picture and keeps the layout
  * grid check         the check pattern with the layout in use
  * grid off           the lanes again
  */
@@ -586,6 +628,10 @@ cmd_grid(int argc, char **argv)
 {
 	struct grid_layout l;
 
+	if (argc >= 2 && strcmp(argv[1], "rot") == 0) {
+		cmd_grid_rot(argc, argv);
+		return;
+	}
 	if (argc == 1) {
 		showing = SHOW_CHAIN;
 		show_pattern();
