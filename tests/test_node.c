@@ -1,0 +1,532 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Tests of the node's logic: the light, the button and the lanes. */
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "node.h"
+#include "t.h"
+
+#define LANE_MS	    125
+#define STATE_MS    500
+#define DEBOUNCE_MS 20
+#define T0	    1000
+
+static const struct rgb black = { 0, 0, 0 };
+static const struct rgb red = { 255, 0, 0 };
+static const struct rgb teal = { 0, 128, 128 };
+
+static struct node_conf
+conf(bool t1s_left)
+{
+	struct node_conf c;
+
+	memset(&c, 0, sizeof(c));
+	c.lane_ms = LANE_MS;
+	c.state_ms = STATE_MS;
+	c.debounce_ms = DEBOUNCE_MS;
+	c.light_rgb = (struct rgb) { 255, 255, 255 };
+	c.t1s_left = t1s_left;
+	return (c);
+}
+
+static bool
+same(struct rgb a, struct rgb b)
+{
+	return (a.r == b.r && a.g == b.g && a.b == b.b);
+}
+
+/* A node after start-up, with the start-up LIGHT_STATE already taken. */
+static void
+start(struct node *n, bool t1s_left)
+{
+	struct node_conf c;
+	struct frame f;
+
+	c = conf(t1s_left);
+	node_init(n, &c, T0, 12345);
+	while (node_tx(n, &f))
+		;
+	(void)node_events(n);
+	(void)node_dirty(n);
+}
+
+static struct frame
+frame(uint32_t id, uint8_t len, const uint8_t *data)
+{
+	struct frame f;
+
+	memset(&f, 0, sizeof(f));
+	f.id = id;
+	f.len = len;
+	memcpy(f.data, data, len);
+	return (f);
+}
+
+static void
+light_cmd(struct node *n, uint32_t now, uint8_t on, struct rgb c)
+{
+	const uint8_t d[] = { on, c.r, c.g, c.b };
+	struct frame f;
+
+	f = frame(FRAME_LIGHT_CMD, sizeof(d), d);
+	node_rx(n, now, &f);
+}
+
+static void
+lane_cmd(struct node *n, uint32_t now, uint8_t run)
+{
+	const uint8_t d[] = { run };
+	struct frame f;
+
+	f = frame(FRAME_LANE_CMD, sizeof(d), d);
+	node_rx(n, now, &f);
+}
+
+static void
+lane_t1s(struct node *n, uint32_t now, uint8_t flags, uint8_t seq, struct rgb c)
+{
+	const uint8_t d[] = { flags, seq, c.r, c.g, c.b };
+	struct frame f;
+
+	f = frame(FRAME_LANE_T1S, sizeof(d), d);
+	node_rx(n, now, &f);
+}
+
+/* Takes the next frame; it must have this identifier. */
+static struct frame
+take(struct node *n, uint32_t id)
+{
+	struct frame f;
+
+	CHECK(node_tx(n, &f));
+	CHECK(f.id == id);
+	return (f);
+}
+
+/* Takes the next frame other than the periodic LIGHT_STATE. Returns false
+ * when there is none. */
+static bool
+take_lane(struct node *n, struct frame *f)
+{
+	while (node_tx(n, f))
+		if (f->id != FRAME_LIGHT_STATE)
+			return (true);
+	return (false);
+}
+
+static void
+test_start_state(void)
+{
+	struct node_conf c;
+	struct node n;
+	struct frame f;
+
+	c = conf(true);
+	node_init(&n, &c, T0, 1);
+	f = take(&n, FRAME_LIGHT_STATE);
+	CHECK(!f.ext && !f.fd);
+	CHECK(f.len == LIGHT_STATE_LEN);
+	CHECK(f.data[0] == 0);
+	CHECK(f.data[1] == 255 && f.data[2] == 255 && f.data[3] == 255);
+	CHECK(f.data[4] == NODE_CAUSE_START);
+	CHECK(!node_tx(&n, &f));
+	CHECK(node_dirty(&n));
+	CHECK(!node_dirty(&n));
+}
+
+/* Every LIGHT_CMD gets a LIGHT_STATE at once, changed or not. */
+static void
+test_light_cmd(void)
+{
+	struct rgb ring[NODE_RING], grid[NODE_GRID][NODE_GRID];
+	struct node n;
+	struct frame f;
+
+	start(&n, true);
+	light_cmd(&n, T0 + 1, 1, teal);
+	CHECK(n.light_on);
+	CHECK(node_events(&n) == NODE_EV_LIGHT);
+	CHECK(node_dirty(&n));
+	f = take(&n, FRAME_LIGHT_STATE);
+	CHECK(f.data[0] == 1);
+	CHECK(f.data[1] == 0 && f.data[2] == 128 && f.data[3] == 128);
+	CHECK(f.data[4] == NODE_CAUSE_CMD);
+	CHECK(!node_tx(&n, &f));
+	node_render(&n, ring, grid);
+	for (int i = 0; i < NODE_RING; i++)
+		CHECK(same(ring[i], teal));
+
+	light_cmd(&n, T0 + 2, 1, teal);
+	CHECK(node_events(&n) == 0);
+	CHECK(!node_dirty(&n));
+	f = take(&n, FRAME_LIGHT_STATE);
+	CHECK(f.data[0] == 1);
+
+	/* Off keeps the colour; its colour bytes are not used. */
+	light_cmd(&n, T0 + 3, 0, red);
+	CHECK(!n.light_on);
+	CHECK(same(n.light_rgb, teal));
+	f = take(&n, FRAME_LIGHT_STATE);
+	CHECK(f.data[0] == 0);
+	CHECK(f.data[1] == 0 && f.data[2] == 128 && f.data[3] == 128);
+	node_render(&n, ring, grid);
+	for (int i = 0; i < NODE_RING; i++)
+		CHECK(same(ring[i], black));
+}
+
+static void
+test_light_cmd_bad(void)
+{
+	const uint8_t short_cmd[] = { 1, 0, 0 };
+	const uint8_t bad_value[] = { 2, 0, 0, 0 };
+	struct node n;
+	struct frame f;
+
+	start(&n, true);
+	f = frame(FRAME_LIGHT_CMD, sizeof(short_cmd), short_cmd);
+	node_rx(&n, T0, &f);
+	f = frame(FRAME_LIGHT_CMD, sizeof(bad_value), bad_value);
+	node_rx(&n, T0, &f);
+	CHECK(n.stats.bad == 2);
+	CHECK(n.stats.light_cmds == 0);
+	CHECK(node_events(&n) == NODE_EV_BAD);
+	CHECK(!n.light_on);
+	CHECK(!node_tx(&n, &f));
+}
+
+static void
+test_other_frames(void)
+{
+	const uint8_t d[] = { 1, 1, 1, 1 };
+	struct node n;
+	struct frame f;
+
+	start(&n, true);
+	f = frame(0x123, sizeof(d), d);
+	node_rx(&n, T0, &f);
+	/* An extended identifier is never one of ours. */
+	f = frame(FRAME_LIGHT_CMD, sizeof(d), d);
+	f.ext = true;
+	node_rx(&n, T0, &f);
+	CHECK(n.stats.other == 2);
+	CHECK(!n.light_on);
+	CHECK(!node_tx(&n, &f));
+}
+
+/* A press turns the light over; bounces and the release do nothing. */
+static void
+test_button(void)
+{
+	struct node n;
+	struct frame f;
+	uint32_t t;
+
+	start(&n, true);
+	light_cmd(&n, T0, 1, teal);
+	(void)take(&n, FRAME_LIGHT_STATE);
+	(void)node_events(&n);
+
+	t = T0 + 100;
+	/* A bounce shorter than the debounce time. */
+	node_button(&n, t, true);
+	node_button(&n, t + DEBOUNCE_MS - 1, false);
+	node_button(&n, t + 2 * DEBOUNCE_MS, false);
+	CHECK(n.stats.presses == 0);
+	CHECK(n.light_on);
+
+	/* A press held long enough. */
+	t += 100;
+	node_button(&n, t, true);
+	node_button(&n, t + DEBOUNCE_MS - 1, true);
+	CHECK(n.stats.presses == 0);
+	node_button(&n, t + DEBOUNCE_MS, true);
+	CHECK(n.stats.presses == 1);
+	CHECK(!n.light_on);
+	CHECK(node_events(&n) == (NODE_EV_PRESS | NODE_EV_LIGHT));
+	f = take(&n, FRAME_LIGHT_STATE);
+	CHECK(f.data[0] == 0);
+	CHECK(f.data[4] == NODE_CAUSE_BUTTON);
+	node_button(&n, t + 500, true);
+	CHECK(n.stats.presses == 1);
+
+	/* The release. */
+	t += 1000;
+	node_button(&n, t, false);
+	node_button(&n, t + DEBOUNCE_MS, false);
+	CHECK(n.stats.presses == 1);
+	CHECK(!node_tx(&n, &f));
+
+	/* The next press turns it back on, in the colour it had. */
+	t += 100;
+	node_button(&n, t, true);
+	node_button(&n, t + DEBOUNCE_MS, true);
+	CHECK(n.light_on);
+	CHECK(same(n.light_rgb, teal));
+	f = take(&n, FRAME_LIGHT_STATE);
+	CHECK(f.data[0] == 1);
+}
+
+/* LIGHT_STATE every state_ms, and no burst after the node fell behind. */
+static void
+test_state_period(void)
+{
+	struct node n;
+	struct frame f;
+
+	start(&n, true);
+	node_tick(&n, T0 + STATE_MS - 1);
+	CHECK(!node_tx(&n, &f));
+	node_tick(&n, T0 + STATE_MS);
+	(void)take(&n, FRAME_LIGHT_STATE);
+	CHECK(!node_tx(&n, &f));
+	node_tick(&n, T0 + 10 * STATE_MS);
+	(void)take(&n, FRAME_LIGHT_STATE);
+	node_tick(&n, T0 + 10 * STATE_MS + 1);
+	CHECK(!node_tx(&n, &f));
+	node_tick(&n, T0 + 11 * STATE_MS);
+	(void)take(&n, FRAME_LIGHT_STATE);
+}
+
+/* Columns from the T1S node do nothing while the lanes stand still. */
+static void
+test_lanes_still(void)
+{
+	struct rgb ring[NODE_RING], grid[NODE_GRID][NODE_GRID];
+	struct node n;
+	struct frame f;
+
+	start(&n, true);
+	lane_t1s(&n, T0, 0, 0, teal);
+	lane_t1s(&n, T0, LANE_SUBSTITUTE, 0, red);
+	CHECK(n.stats.lane_idle == 2);
+	CHECK(!n.sub);
+	node_tick(&n, T0 + LANE_MS);
+	CHECK(!node_tx(&n, &f));
+	node_render(&n, ring, grid);
+	for (int y = 0; y < NODE_GRID; y++)
+		for (int x = 0; x < NODE_GRID; x++)
+			CHECK(same(grid[y][x], black));
+}
+
+/* Hue 0 to 29 or 331 to 359: what a new colour must never be. */
+static bool
+reddish(struct rgb c)
+{
+	return ((c.r == 255 && c.b == 0 && c.g < 127) ||
+	    (c.r == 255 && c.g == 0 && c.b < 128));
+}
+
+/*
+ * The outgoing lane: a new colour enters at the far edge each step, and
+ * the column leaving at the T1S node's edge goes out as LANE_CAN.
+ */
+static void
+test_lane_out(void)
+{
+	struct rgb ring[NODE_RING], grid[NODE_GRID][NODE_GRID];
+	struct rgb entered[3 * NODE_GRID];
+	struct node n;
+	struct frame f;
+	uint32_t t;
+	struct rgb c;
+
+	start(&n, true);
+	t = T0 + 10;
+	lane_cmd(&n, t, 1);
+	CHECK(n.lanes_on);
+	CHECK(node_events(&n) == NODE_EV_LANES_ON);
+
+	for (int step = 0; step < 3 * NODE_GRID; step++) {
+		node_tick(&n, t + (uint32_t)step * LANE_MS);
+		entered[step] = n.out[0];
+		CHECK(!reddish(entered[step]));
+		CHECK(!same(entered[step], black));
+		if (step > 0)
+			CHECK(!same(entered[step], entered[step - 1]));
+		CHECK(take_lane(&n, &f));
+		CHECK(f.id == FRAME_LANE_CAN);
+		CHECK(f.len == LANE_LEN && !f.fd);
+		CHECK(f.data[LANE_FLAGS] == 0);
+		CHECK(f.data[LANE_SEQ] == step);
+		c = (struct rgb) { f.data[LANE_RGB], f.data[LANE_RGB + 1],
+			f.data[LANE_RGB + 2] };
+		/* The lane starts empty, so the first columns out are dark. */
+		if (step < NODE_GRID)
+			CHECK(same(c, black));
+		else
+			CHECK(same(c, entered[step - NODE_GRID]));
+		CHECK(!take_lane(&n, &f));
+	}
+	CHECK(n.stats.lane_out == 3 * NODE_GRID);
+
+	/* With the T1S node on the left, the outgoing lane enters on the
+	 * right, in the bottom rows. */
+	node_render(&n, ring, grid);
+	for (int r = 0; r < NODE_LANE_ROWS; r++) {
+		CHECK(same(grid[NODE_GRID - 1 - r][NODE_GRID - 1],
+		    entered[3 * NODE_GRID - 1]));
+		CHECK(same(grid[NODE_GRID - 1 - r][0],
+		    entered[3 * NODE_GRID - NODE_GRID]));
+	}
+	/* The middle rows stay dark. */
+	for (int y = NODE_LANE_ROWS; y < NODE_GRID - NODE_LANE_ROWS; y++)
+		for (int x = 0; x < NODE_GRID; x++)
+			CHECK(same(grid[y][x], black));
+}
+
+/* The incoming lane moves one column per LANE_T1S and counts gaps. */
+static void
+test_lane_in(void)
+{
+	struct rgb ring[NODE_RING], grid[NODE_GRID][NODE_GRID];
+	const struct rgb a = { 0, 0, 255 }, b = { 0, 255, 0 };
+	struct node n;
+
+	start(&n, true);
+	lane_cmd(&n, T0, 1);
+	lane_t1s(&n, T0 + 1, 0, 7, a);
+	lane_t1s(&n, T0 + 2, 0, 8, b);
+	CHECK(n.stats.lane_in == 2);
+	CHECK(n.stats.lane_lost == 0);
+	node_render(&n, ring, grid);
+	for (int r = 0; r < NODE_LANE_ROWS; r++) {
+		CHECK(same(grid[r][0], b));
+		CHECK(same(grid[r][1], a));
+		CHECK(same(grid[r][2], black));
+	}
+	/* Two columns missing. */
+	lane_t1s(&n, T0 + 3, 0, 11, a);
+	CHECK(n.stats.lane_lost == 2);
+	/* The sequence number wraps. */
+	lane_t1s(&n, T0 + 4, 0, 12, a);
+	n.in_seq = 255;
+	lane_t1s(&n, T0 + 5, 0, 255, a);
+	lane_t1s(&n, T0 + 6, 0, 0, a);
+	CHECK(n.stats.lane_lost == 2);
+
+	/* With the T1S node on the right, the incoming lane enters there. */
+	start(&n, false);
+	lane_cmd(&n, T0, 1);
+	lane_t1s(&n, T0 + 1, 0, 0, a);
+	node_render(&n, ring, grid);
+	CHECK(same(grid[0][NODE_GRID - 1], a));
+	CHECK(same(grid[0][0], black));
+}
+
+/*
+ * The gateway's substitute frame comes once; the lane goes on filling
+ * with it each step until a real column comes.
+ */
+static void
+test_substitute(void)
+{
+	const struct rgb a = { 0, 0, 255 };
+	struct node n;
+	uint32_t t;
+
+	start(&n, true);
+	t = T0;
+	lane_cmd(&n, t, 1);
+	lane_t1s(&n, t, 0, 0, a);
+	(void)node_events(&n);
+
+	t += 500;
+	lane_t1s(&n, t, LANE_SUBSTITUTE, 0, red);
+	CHECK(n.sub);
+	CHECK(node_events(&n) == NODE_EV_SUB_ON);
+	CHECK(same(n.in[0], red));
+	CHECK(same(n.in[1], a));
+	for (int step = 1; step < NODE_GRID; step++)
+		node_tick(&n, t + (uint32_t)step * LANE_MS);
+	for (int p = 0; p < NODE_GRID; p++)
+		CHECK(same(n.in[p], red));
+	CHECK(n.stats.substitutes == 1);
+	CHECK(n.stats.lane_in == 1);
+
+	/* A real column ends it; the red moves on with the next ones. */
+	t += NODE_GRID * LANE_MS;
+	lane_t1s(&n, t, 0, 40, a);
+	CHECK(!n.sub);
+	CHECK(node_events(&n) == NODE_EV_SUB_OFF);
+	CHECK(same(n.in[0], a));
+	CHECK(same(n.in[1], red));
+	node_tick(&n, t + 4 * LANE_MS);
+	CHECK(same(n.in[0], a));
+	CHECK(same(n.in[2], red));
+	/* The jump in sequence numbers across the gap is not a loss. */
+	lane_t1s(&n, t + 5, 0, 41, a);
+	CHECK(n.stats.lane_lost == 0);
+}
+
+/* Stop clears the grid and the frames; a repeated run changes nothing. */
+static void
+test_lane_cmd(void)
+{
+	struct rgb ring[NODE_RING], grid[NODE_GRID][NODE_GRID];
+	const uint8_t bad[] = { 3 };
+	struct node n;
+	struct frame f;
+
+	start(&n, true);
+	lane_cmd(&n, T0, 1);
+	node_tick(&n, T0);
+	(void)take(&n, FRAME_LANE_CAN);
+	lane_t1s(&n, T0, 0, 0, teal);
+	(void)node_events(&n);
+
+	lane_cmd(&n, T0 + 1, 1);
+	CHECK(same(n.in[0], teal));
+	CHECK(node_events(&n) == 0);
+
+	f = frame(FRAME_LANE_CMD, sizeof(bad), bad);
+	node_rx(&n, T0 + 2, &f);
+	CHECK(n.stats.bad == 1);
+	CHECK(node_events(&n) == NODE_EV_BAD);
+	CHECK(n.lanes_on);
+
+	node_tick(&n, T0 + LANE_MS);
+	lane_cmd(&n, T0 + LANE_MS, 0);
+	CHECK(!n.lanes_on);
+	CHECK(node_events(&n) == NODE_EV_LANES_OFF);
+	/* The column made before the stop is not sent after it. */
+	CHECK(!take_lane(&n, &f));
+	node_tick(&n, T0 + 10 * LANE_MS);
+	CHECK(!take_lane(&n, &f));
+	node_render(&n, ring, grid);
+	for (int y = 0; y < NODE_GRID; y++)
+		for (int x = 0; x < NODE_GRID; x++)
+			CHECK(same(grid[y][x], black));
+}
+
+static void
+test_due(void)
+{
+	CHECK(node_due(100, 100));
+	CHECK(!node_due(99, 100));
+	CHECK(node_due(5, 0xfffffff0u));
+	CHECK(!node_due(0xfffffff0u, 5));
+}
+
+int
+main(void)
+{
+	T_RUN(test_start_state);
+	T_RUN(test_light_cmd);
+	T_RUN(test_light_cmd_bad);
+	T_RUN(test_other_frames);
+	T_RUN(test_button);
+	T_RUN(test_state_period);
+	T_RUN(test_lanes_still);
+	T_RUN(test_lane_out);
+	T_RUN(test_lane_in);
+	T_RUN(test_substitute);
+	T_RUN(test_lane_cmd);
+	T_RUN(test_due);
+	return (t_done());
+}
