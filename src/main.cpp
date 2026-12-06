@@ -46,6 +46,8 @@ static_assert(NODE_GRID_ROTATION % 90 == 0 && NODE_GRID_ROTATION < 360,
     "NODE_GRID_ROTATION must be 0, 90, 180 or 270");
 static_assert(NODE_PIXEL_MAX >= 1 && NODE_PIXEL_MAX <= 255,
     "NODE_PIXEL_MAX must be 1 to 255");
+static_assert(NODE_RING_PIXEL_MAX >= 1 && NODE_RING_PIXEL_MAX <= 255,
+    "NODE_RING_PIXEL_MAX must be 1 to 255");
 
 /* Nominal bit rate; the data phase runs at four times this. */
 static const uint32_t CAN_BITRATE = 500UL * 1000;
@@ -128,17 +130,22 @@ say(const char *fmt, ...)
 
 /* ---------- pixels ---------- */
 
-/* Scales a channel so that 255 becomes NODE_PIXEL_MAX. */
+/* Scales a channel so that 255 becomes max. */
 static uint8_t
-scale(uint8_t v)
+scale(uint8_t v, unsigned max)
 {
-	return ((uint8_t)((v * NODE_PIXEL_MAX + 127) / 255));
+	return ((uint8_t)((v * max + 127) / 255));
 }
 
+/* Sets pixel i of the chain: the ring up to NODE_RING, then the grid. */
 static void
 pixel(uint16_t i, struct rgb c)
 {
-	strip.setPixelColor(i, scale(c.r), scale(c.g), scale(c.b));
+	unsigned max;
+
+	max = i < NODE_RING ? NODE_RING_PIXEL_MAX : NODE_PIXEL_MAX;
+	strip.setPixelColor(i, scale(c.r, max), scale(c.g, max),
+	    scale(c.b, max));
 }
 
 /* Position in the chain of grid pixel (x, y) as the viewer sees it. */

@@ -58,9 +58,11 @@ the board's JP1 if the node is at an end.
 ### Pixel power
 
 The firmware scales every colour so that no channel goes above the
-setting `NODE_PIXEL_MAX`. At the default the chain can take its current
-from the XIAO's 5V pin. For brighter pixels, give the chain its own 5 V
-supply and join its GND to the XIAO's GND.
+setting `NODE_PIXEL_MAX` in the grid and `NODE_RING_PIXEL_MAX` in the
+ring. The ring sits behind a diffuser and runs at full brightness: its
+8 pixels draw much less than the grid's 64. At the defaults the chain
+can take its current from the XIAO's 5V pin. For a brighter grid, give
+the chain its own 5 V supply and join its GND to the XIAO's GND.
 
 ## Building and flashing
 
@@ -97,13 +99,14 @@ build_flags =
 |---|---|---|
 | `NODE_PIN_SCK`, `NODE_PIN_MISO`, `NODE_PIN_MOSI`, `NODE_PIN_CS`, `NODE_PIN_INT` | as in the wiring table | |
 | `NODE_PIN_PIXELS`, `NODE_PIN_BUTTON` | as in the wiring table | |
-| `NODE_PIXEL_MAX` | 32 | The brightest channel value, 1 to 255. The same on the 10BASE-T1S node, so both grids look alike |
+| `NODE_PIXEL_MAX` | 32 | The brightest channel value of the grid, 1 to 255. The same on the 10BASE-T1S node, so both grids look alike |
+| `NODE_RING_PIXEL_MAX` | 255 | The brightest channel value of the ring, 1 to 255 |
 | `NODE_GRID_ROTATION` | 0 | How the grid is mounted: 0, 90, 180 or 270 degrees clockwise from the position with its first pixel at the top left and its first row running right |
 | `NODE_GRID_SERPENTINE` | 0 | 1 if every second row of the grid's chain runs back the other way |
 | `NODE_T1S_LEFT` | 1 | 1 if the 10BASE-T1S node's grid stands left of this one, 0 if right |
 | `NODE_LANE_MS` | 125 | Time of one lane step in milliseconds. The same on the 10BASE-T1S node |
 | `NODE_STATE_MS` | 500 | Period of LIGHT_STATE in milliseconds |
-| `NODE_LIGHT_RGB` | `0xffffff` | The light's colour until the first LIGHT_CMD |
+| `NODE_LIGHT_RGB` | `0xffb400` | The light's colour until the first LIGHT_CMD |
 | `NODE_DEBOUNCE_MS` | 20 | The button must be steady this long |
 
 ## The bus

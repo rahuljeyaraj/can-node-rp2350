@@ -42,9 +42,13 @@
 #define NODE_PIN_BUTTON D6
 #endif
 
-/* Every colour is scaled so no channel goes above this, 1 to 255. */
+/* Every grid colour is scaled so no channel goes above this, 1 to 255. */
 #ifndef NODE_PIXEL_MAX
 #define NODE_PIXEL_MAX 32
+#endif
+/* The same for the ring, which sits behind a diffuser, 1 to 255. */
+#ifndef NODE_RING_PIXEL_MAX
+#define NODE_RING_PIXEL_MAX 255
 #endif
 /* How the grid is mounted: 0, 90, 180 or 270 degrees clockwise. */
 #ifndef NODE_GRID_ROTATION
@@ -67,9 +71,12 @@
 #ifndef NODE_STATE_MS
 #define NODE_STATE_MS 500
 #endif
-/* The light's colour until the first LIGHT_CMD, as 0xRRGGBB. */
+/*
+ * The light's colour until the first LIGHT_CMD, as 0xRRGGBB. Yellow, with
+ * less green than red: a WS2812's green looks brighter than its red.
+ */
 #ifndef NODE_LIGHT_RGB
-#define NODE_LIGHT_RGB 0xffffff
+#define NODE_LIGHT_RGB 0xffb400
 #endif
 /* The button must be steady this long, in milliseconds. */
 #ifndef NODE_DEBOUNCE_MS

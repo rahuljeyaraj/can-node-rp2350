@@ -30,8 +30,10 @@ The first release.
   lane until real columns come again.
 - The pixel chain shows red, green and blue at start-up as a self-test.
   The ring shows amber while the CAN controller does not run.
-- Settings for the pins, the brightest channel value, the grid's
-  mounting, the side of the 10BASE-T1S node's grid, the lane step, the
-  LIGHT_STATE period, the light's first colour and the debounce time.
+- Settings for the pins, the brightest channel values of the grid and
+  the ring, the grid's mounting, the side of the 10BASE-T1S node's
+  grid, the lane step, the LIGHT_STATE period, the light's first colour
+  and the debounce time. The ring, behind a diffuser, runs at full
+  brightness by default, and the light starts yellow.
 - Serial commands for the status and a grid orientation pattern.
 - Host tests of the node's logic and the grid layout.
