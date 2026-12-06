@@ -92,7 +92,7 @@ build flag in `platformio.ini` instead of editing the file:
 
 ```ini
 build_flags =
-  -D NODE_GRID_ROTATION=180
+  -D NODE_LANE_MS=250
 ```
 
 | Setting | Default | Notes |
@@ -101,13 +101,15 @@ build_flags =
 | `NODE_PIN_PIXELS`, `NODE_PIN_BUTTON` | as in the wiring table | |
 | `NODE_PIXEL_MAX` | 32 | The brightest channel value of the grid, 1 to 255. The same on the 10BASE-T1S node, so both grids look alike |
 | `NODE_RING_PIXEL_MAX` | 255 | The brightest channel value of the ring, 1 to 255 |
-| `NODE_GRID_ROTATION` | 0 | How the grid is mounted: 0, 90, 180 or 270 degrees clockwise from the position with its first pixel at the top left and its first row running right |
-| `NODE_GRID_SERPENTINE` | 0 | 1 if every second row of the grid's chain runs back the other way |
 | `NODE_T1S_LEFT` | 1 | 1 if the 10BASE-T1S node's grid stands left of this one, 0 if right |
 | `NODE_LANE_MS` | 125 | Time of one lane step in milliseconds. The same on the 10BASE-T1S node |
 | `NODE_STATE_MS` | 500 | Period of LIGHT_STATE in milliseconds |
 | `NODE_LIGHT_RGB` | `0xffb400` | The light's colour until the first LIGHT_CMD |
 | `NODE_DEBOUNCE_MS` | 20 | The button must be steady this long |
+
+The layout of the grid's chain is not a build setting. It depends on
+how the grid is mounted, so it is set from the serial port and kept in
+flash (see "The grid's layout").
 
 ## The bus
 
@@ -162,6 +164,27 @@ at its near edge and moves the lane one step, so both halves move
 together. When the 10BASE-T1S node goes quiet, the gateway's substitute
 frame fills the top rows with red until real columns come again.
 
+### The grid's layout
+
+The grid is a chain of 64 pixels after the ring. Where the chain starts
+and which way it runs depends on how the grid is mounted. The node
+keeps the layout in flash and takes it from the serial port.
+
+1. Type `grid`. The grid shows the chain pattern. White is on the
+   chain's first pixel, red on the rest of its first row, and green on
+   the first pixel of its second row.
+2. Type `grid`, the corner of white (`tl`, `tr`, `bl` or `br`) and the
+   way the red runs from there along an edge (`right`, `left`, `up` or
+   `down`). Add `serp` when green sits at the far end of the red row,
+   not next to white. For example `grid br up serp`.
+3. The grid shows the check pattern. The layout is right when white is
+   at the top left, red runs along the top and blue down the left side.
+   `grid check` shows the pattern again.
+4. `grid off` shows the lanes again.
+
+The default layout is `tl right`. The 10BASE-T1S node takes the same
+command on its console.
+
 ## What the pixels show
 
 At start-up the whole chain shows red, then green, then blue, as a
@@ -179,12 +202,16 @@ self-test.
 
 `pio device monitor` shows the log: the CAN controller's start, error
 state changes, the light's changes, button presses and the lanes
-starting, stopping and taking the substitute. One-letter commands:
+starting, stopping and taking the substitute. It also takes commands,
+each ended by Enter:
 
 | Command | Does |
 |---|---|
 | `s` | Prints the status: CAN error counters, frames sent and dropped, the light, the lanes, and counts of the frames taken |
-| `o` | Shows the grid orientation pattern, or ends it. With the right `NODE_GRID_ROTATION` and `NODE_GRID_SERPENTINE`, the top left pixel is white, the rest of the top row red and the rest of the left column blue |
+| `grid` | Shows the grid's chain pattern |
+| `grid <corner> <way> [serp]` | Sets the grid's layout, keeps it in flash and shows the check pattern (see "The grid's layout") |
+| `grid check` | Shows the check pattern with the layout in use |
+| `grid off` | Shows the lanes again |
 | `h` | Help |
 
 ## Checking the node on the bus

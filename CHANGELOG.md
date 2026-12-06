@@ -31,9 +31,11 @@ The first release.
 - The pixel chain shows red, green and blue at start-up as a self-test.
   The ring shows amber while the CAN controller does not run.
 - Settings for the pins, the brightest channel values of the grid and
-  the ring, the grid's mounting, the side of the 10BASE-T1S node's
-  grid, the lane step, the LIGHT_STATE period, the light's first colour
-  and the debounce time. The ring, behind a diffuser, runs at full
+  the ring, the side of the 10BASE-T1S node's grid, the lane step, the
+  LIGHT_STATE period, the light's first colour and the debounce time. The ring, behind a diffuser, runs at full
   brightness by default, and the light starts yellow.
-- Serial commands for the status and a grid orientation pattern.
+- Serial commands for the status and the grid's layout. `grid` shows
+  the chain pattern, `grid <corner> <way> [serp]` sets the layout as it
+  is seen and keeps it in flash, and `grid check` shows a check
+  pattern. The same command is on the 10BASE-T1S node.
 - Host tests of the node's logic and the grid layout.

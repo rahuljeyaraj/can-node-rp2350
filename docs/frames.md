@@ -112,4 +112,16 @@ end
 
 LIGHT_CMD, LANE_CMD and LIGHT_STATE need no route when the controlling
 node is the gateway's host: it sends and reads them on the CAN bus
-itself.
+itself. The 10BASE-T1S node takes LANE_CMD too, so a third route passes
+it to the 10BASE-T1S bus.
+
+```
+route lane_cmd
+	from		can 0x250
+	to		t1s
+end
+```
+
+The demo's configuration of the gateway, with these routes, is
+`config/gateway.conf.example` of
+[qnx-demo-app](https://github.com/rahuljeyaraj/qnx-demo-app).
