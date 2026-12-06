@@ -105,8 +105,8 @@ struct node {
 	bool out_now;	    /* LANE_CAN is due, with out_rgb */
 	struct rgb out_rgb; /* the column that left the grid */
 	uint8_t out_seq;
-	uint16_t out_hue; /* hue of the newest column, in degrees */
-	uint32_t rng;
+	uint8_t out_wave; /* the colour of the wave that enters */
+	uint8_t out_step; /* that wave's columns already in */
 
 	struct node_stats stats;
 	uint32_t events;
@@ -115,10 +115,9 @@ struct node {
 
 /*
  * Starts the node at time now (milliseconds), with the light off and the
- * lanes still. seed starts the random colours; any value but 0.
+ * lanes still.
  */
-void node_init(struct node *n, const struct node_conf *conf, uint32_t now,
-    uint32_t seed);
+void node_init(struct node *n, const struct node_conf *conf, uint32_t now);
 
 /* Takes one frame from the bus. */
 void node_rx(struct node *n, uint32_t now, const struct frame *f);

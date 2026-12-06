@@ -20,7 +20,7 @@ check: $(TESTS)
 
 $(OUT)/test_node: test_node.c ../src/node.c ../src/node.h ../src/frames.h t.h
 	@mkdir -p $(OUT)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ test_node.c ../src/node.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ test_node.c ../src/node.c -lm
 
 $(OUT)/test_grid: test_grid.c ../src/grid.c ../src/grid.h t.h
 	@mkdir -p $(OUT)

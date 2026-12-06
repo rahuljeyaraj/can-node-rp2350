@@ -782,7 +782,7 @@ setup(void)
 	conf.light_rgb.b = NODE_LIGHT_RGB & 0xff;
 	conf.t1s_left = NODE_T1S_LEFT != 0;
 	now = millis();
-	node_init(&logic, &conf, now, rp2040.hwrand32());
+	node_init(&logic, &conf, now);
 
 	/* No hardware chip select: the library drives the CS pin itself. */
 	SPI.setSCK(NODE_PIN_SCK);
