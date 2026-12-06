@@ -18,9 +18,14 @@
  * The node starts and keeps working with no CAN board attached: the ring
  * shows amber, the log says that the board does not answer, and the node
  * tries again every second.
+ *
+ * The grid's layout, set with the serial command "grid", is kept in the
+ * flash sector that Arduino-Pico's EEPROM library sets aside. The sector
+ * is written only by that command.
  */
 
 #include <ACAN2517FD.h>
+#include <EEPROM.h>
 /*
  * The library's PIO program leaves the newer fields of the SDK's
  * pio_program out of its initializer; they are zero, as they should be.
@@ -42,8 +47,6 @@
 #include "node.h"
 #include "version.h"
 
-static_assert(NODE_GRID_ROTATION % 90 == 0 && NODE_GRID_ROTATION < 360,
-    "NODE_GRID_ROTATION must be 0, 90, 180 or 270");
 static_assert(NODE_PIXEL_MAX >= 1 && NODE_PIXEL_MAX <= 255,
     "NODE_PIXEL_MAX must be 1 to 255");
 static_assert(NODE_RING_PIXEL_MAX >= 1 && NODE_RING_PIXEL_MAX <= 255,
@@ -58,6 +61,7 @@ static const uint32_t WATCHDOG_MS = 2000;
 static const uint32_t CAN_RETRY_MS = 1000; /* controller start-up retries */
 static const uint32_t HEALTH_MS = 1000;	   /* controller state checks */
 static const uint32_t SELFTEST_MS = 300;   /* each colour of the self-test */
+static const uint32_t ANSWER_WAIT_MS = 50; /* see say() */
 
 /* CiTREC bits (MCP25xxFD family reference manual, DS20005678). */
 static const uint32_t TREC_TXWARN = 1UL << 18;
@@ -77,6 +81,21 @@ static const uint32_t CAN_NO_ANSWER =
     ACAN2517FD::kReadBackErrorWithFullSpeedSPIClock;
 
 static const uint16_t PIXELS = NODE_RING + NODE_GRID * NODE_GRID;
+
+/*
+ * The grid's layout in the EEPROM sector: a mark, the layout from
+ * grid_pack(), and its complement, so that an erased sector (all 0xff)
+ * or another program's data is not taken for a layout.
+ */
+static const size_t EE_SIZE = 256; /* the smallest the library uses */
+static const int EE_MARK = 0;
+static const int EE_LAYOUT = 1;
+static const int EE_CHECK = 2;
+static const uint8_t LAYOUT_MARK = 'G';
+
+/* A serial command line, without its end. */
+static const size_t LINE_MAX = 48;
+static const int ARGS_MAX = 5;
 
 static const struct rgb px_red = { 255, 0, 0 };
 static const struct rgb px_green = { 0, 255, 0 };
@@ -98,14 +117,29 @@ static uint32_t next_health_ms;
 static uint32_t tx_sent;
 static uint32_t tx_dropped;  /* frames the controller could not take */
 static uint32_t log_dropped; /* log lines the USB port had no room for */
+static bool answering;	     /* say() is writing a command's answer */
 static bool redraw;	     /* show the pixels again */
-static bool orienting;	     /* the orientation pattern is showing */
+
+/* What the grid shows: the lanes, or a pattern. */
+enum grid_show {
+	SHOW_LANES,
+	/* The chain in its own order: its first pixel white, the rest of
+	 * its first row red, the first pixel of its second row green. */
+	SHOW_CHAIN,
+	/* Through the layout: the top left pixel white, the rest of the
+	 * top row red, the rest of the left column blue. */
+	SHOW_CHECK,
+};
+static enum grid_show showing = SHOW_LANES;
+static struct grid_layout layout = GRID_LAYOUT_DEFAULT;
 
 /*
  * Writes one log line to the USB serial port, or drops it. The core's
  * write waits for a host that is connected but does not read, up to a
  * second at a time, and that must never hold up the frames. So a line
- * goes out only if the port has room for all of it now.
+ * goes out only if the port has room for all of it now. A command's
+ * answer, which someone typed for, may wait up to ANSWER_WAIT_MS per line
+ * for the port to drain.
  */
 static void
 say(const char *fmt, ...)
@@ -121,6 +155,10 @@ say(const char *fmt, ...)
 		return;
 	if ((size_t)n >= sizeof(buf))
 		n = sizeof(buf) - 1;
+	for (uint32_t i = 0;
+	     answering && i < ANSWER_WAIT_MS && Serial.availableForWrite() < n;
+	     i++)
+		delay(1);
 	if (Serial.availableForWrite() < n) {
 		log_dropped++;
 		return;
@@ -152,9 +190,7 @@ pixel(uint16_t i, struct rgb c)
 static uint16_t
 grid_pixel(unsigned x, unsigned y)
 {
-	return ((uint16_t)(NODE_RING +
-	    grid_index(NODE_GRID, x, y, NODE_GRID_ROTATION / 90,
-		NODE_GRID_SERPENTINE != 0)));
+	return ((uint16_t)(NODE_RING + grid_index(NODE_GRID, x, y, layout)));
 }
 
 static void
@@ -182,19 +218,25 @@ show_node(void)
 }
 
 /*
- * With the right NODE_GRID_ROTATION and NODE_GRID_SERPENTINE, the viewer
- * sees a white pixel at the top left, red along the rest of the top row
- * and blue down the rest of the left column.
+ * Shows a pattern on the grid; the ring is left as it is. With the right
+ * layout, the check pattern has a white pixel at the top left, red along
+ * the rest of the top row and blue down the rest of the left column.
  */
 static void
-show_orientation(void)
+show_pattern(void)
 {
-	strip.clear();
-	for (unsigned i = 1; i < NODE_GRID; i++) {
-		pixel(grid_pixel(i, 0), px_red);
-		pixel(grid_pixel(0, i), px_blue);
+	fill(NODE_RING, NODE_GRID * NODE_GRID, (struct rgb) { 0, 0, 0 });
+	if (showing == SHOW_CHAIN) {
+		pixel(NODE_RING, px_white);
+		fill(NODE_RING + 1, NODE_GRID - 1, px_red);
+		pixel(NODE_RING + NODE_GRID, px_green);
+	} else {
+		for (unsigned i = 1; i < NODE_GRID; i++) {
+			pixel(grid_pixel(i, 0), px_red);
+			pixel(grid_pixel(0, i), px_blue);
+		}
+		pixel(grid_pixel(0, 0), px_white);
 	}
-	pixel(grid_pixel(0, 0), px_white);
 	strip.show();
 }
 
@@ -486,7 +528,107 @@ log_status(uint32_t now)
 static void
 log_help(void)
 {
-	say("serial commands: s status, o grid orientation pattern, h help\n");
+	say("serial commands, each ended by Enter: s status; grid shows the"
+	    " grid's chain pattern; grid <corner> <way> [serp] sets the"
+	    " layout; grid check; grid off; h help\n");
+}
+
+static void
+log_layout(const char *what)
+{
+	say("grid: %s %s %s%s\n", what, grid_corner_name(layout),
+	    grid_way_name(layout), layout.serpentine ? " serp" : "");
+}
+
+/* ---------- the grid's layout in flash ---------- */
+
+/* Reads the layout from the EEPROM sector; the default if none is kept. */
+static void
+layout_load(void)
+{
+	struct grid_layout l;
+
+	EEPROM.begin(EE_SIZE);
+	if (EEPROM.read(EE_MARK) == LAYOUT_MARK &&
+	    EEPROM.read(EE_CHECK) == (uint8_t)~EEPROM.read(EE_LAYOUT) &&
+	    grid_unpack(EEPROM.read(EE_LAYOUT), &l))
+		layout = l;
+	else
+		layout = GRID_LAYOUT_DEFAULT;
+}
+
+/*
+ * Keeps the layout in the EEPROM sector. commit() erases and writes the
+ * sector with interrupts off, for some tens of milliseconds. Returns
+ * false if the library refused.
+ */
+static bool
+layout_save(void)
+{
+	uint8_t v;
+
+	v = grid_pack(layout);
+	EEPROM.write(EE_MARK, LAYOUT_MARK);
+	EEPROM.write(EE_LAYOUT, v);
+	EEPROM.write(EE_CHECK, (uint8_t)~v);
+	return (EEPROM.commit());
+}
+
+/*
+ * grid               the chain pattern, and how to read it
+ * grid <corner> <way> [serp]
+ *                    sets the layout, keeps it, and shows the check
+ * grid check         the check pattern with the layout in use
+ * grid off           the lanes again
+ */
+static void
+cmd_grid(int argc, char **argv)
+{
+	struct grid_layout l;
+
+	if (argc == 1) {
+		showing = SHOW_CHAIN;
+		show_pattern();
+		log_layout("layout in use:");
+		say("grid: the chain pattern. White is the chain's first"
+		    " pixel, red the rest of its first row, green the first"
+		    " pixel of its second row.\n");
+		say("grid: type grid <corner of white: tl tr bl br> <way the"
+		    " red runs: right left up down>, and serp if green is at"
+		    " the end of the red row, not next to white.\n");
+		return;
+	}
+	if (argc == 2 && strcmp(argv[1], "check") == 0) {
+		showing = SHOW_CHECK;
+		show_pattern();
+		log_layout("layout in use:");
+		say("grid: right when white is at the top left, red runs along"
+		    " the top and blue down the left side\n");
+		return;
+	}
+	if (argc == 2 && strcmp(argv[1], "off") == 0) {
+		showing = SHOW_LANES;
+		redraw = true;
+		return;
+	}
+	if ((argc != 3 && argc != 4) ||
+	    !grid_parse(argv[1], argv[2], argc == 4 ? argv[3] : NULL, &l)) {
+		say("grid: say the corner of white (tl tr bl br), the way the"
+		    " red runs from it along an edge (right left up down), and"
+		    " serp or nothing\n");
+		return;
+	}
+	layout = l;
+	showing = SHOW_CHECK;
+	show_pattern();
+	log_layout("layout set to");
+	if (!layout_save()) {
+		say("grid: not kept for the next start\n");
+		return;
+	}
+	say("grid: right when white is at the top left, red runs along the"
+	    " top and blue down the left side. grid off shows the lanes"
+	    " again\n");
 }
 
 /* Says what the node is, for a terminal that has just opened the port. */
@@ -502,16 +644,46 @@ log_banner(void)
 			"board absent, the controller does not answer on SPI" :
 			"not running",
 		    (unsigned long)can_err);
+	log_layout("layout");
 	log_help();
 }
 
+/* Runs one command line: words separated by spaces. */
+static void
+run_line(uint32_t now, char *line)
+{
+	char *argv[ARGS_MAX];
+	char *p;
+	int argc;
+
+	argc = 0;
+	for (p = strtok(line, " \t"); p != NULL && argc < ARGS_MAX;
+	     p = strtok(NULL, " \t"))
+		argv[argc++] = p;
+	if (argc == 0)
+		return;
+	answering = true;
+	if (strcmp(argv[0], "s") == 0 || strcmp(argv[0], "status") == 0)
+		log_status(now);
+	else if (strcmp(argv[0], "grid") == 0)
+		cmd_grid(argc, argv);
+	else if (strcmp(argv[0], "h") == 0 || strcmp(argv[0], "help") == 0 ||
+	    strcmp(argv[0], "?") == 0)
+		log_banner();
+	else
+		say("%s: no such command; h for help\n", argv[0]);
+	answering = false;
+}
+
 /*
- * Reads one-letter commands from the serial port, and says hello when a
- * terminal opens it.
+ * Reads command lines from the serial port, echoing what is typed, and
+ * says hello when a terminal opens it. A line ends at CR or LF.
  */
 static void
 serial_commands(uint32_t now)
 {
+	static char line[LINE_MAX + 1];
+	static size_t len;
 	static bool was_open;
 	bool open;
 	int ch;
@@ -522,28 +694,19 @@ serial_commands(uint32_t now)
 	was_open = open;
 
 	while ((ch = Serial.read()) >= 0) {
-		switch (ch) {
-		case 's':
-			log_status(now);
-			break;
-		case 'o':
-			orienting = !orienting;
-			if (orienting) {
-				say("grid: orientation pattern on: white top"
-				    " left, red along the top, blue down the"
-				    " left; o again ends it\n");
-				show_orientation();
-			} else {
-				say("grid: orientation pattern off\n");
-				redraw = true;
-			}
-			break;
-		case 'h':
-		case '?':
-			log_banner();
-			break;
-		default:
-			break;
+		if (ch == '\r' || ch == '\n') {
+			if (len == 0)
+				continue;
+			say("\n");
+			line[len] = '\0';
+			len = 0;
+			run_line(now, line);
+		} else if ((ch == '\b' || ch == 0x7f) && len > 0) {
+			len--;
+			say("\b \b");
+		} else if (ch >= ' ' && ch < 0x7f && len < LINE_MAX) {
+			line[len++] = (char)ch;
+			say("%c", ch);
 		}
 	}
 }
@@ -583,6 +746,7 @@ setup(void)
 
 	/* From here a stuck loop resets the node instead of hanging it. */
 	rp2040.wdt_begin(WATCHDOG_MS);
+	layout_load();
 
 	if (wd)
 		say("can node: restarted by the watchdog\n");
@@ -617,7 +781,7 @@ loop(void)
 
 	if (node_dirty(&logic))
 		redraw = true;
-	if (redraw && !orienting) {
+	if (redraw && showing == SHOW_LANES) {
 		redraw = false;
 		show_node();
 	}

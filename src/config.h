@@ -9,7 +9,8 @@
  *
  *	build_flags = -D NODE_LANE_MS=100
  *
- * README.md lists them. Pins are XIAO pads.
+ * README.md lists them. Pins are XIAO pads. The grid's layout is set from
+ * the serial port instead, and kept in flash (main.cpp, "grid").
  */
 
 #ifndef CONFIG_H
@@ -49,14 +50,6 @@
 /* The same for the ring, which sits behind a diffuser, 1 to 255. */
 #ifndef NODE_RING_PIXEL_MAX
 #define NODE_RING_PIXEL_MAX 255
-#endif
-/* How the grid is mounted: 0, 90, 180 or 270 degrees clockwise. */
-#ifndef NODE_GRID_ROTATION
-#define NODE_GRID_ROTATION 0
-#endif
-/* 1 if every second row of the grid's chain runs back the other way. */
-#ifndef NODE_GRID_SERPENTINE
-#define NODE_GRID_SERPENTINE 0
 #endif
 /* 1 if the T1S node's grid stands left of this one, 0 if right. */
 #ifndef NODE_T1S_LEFT
