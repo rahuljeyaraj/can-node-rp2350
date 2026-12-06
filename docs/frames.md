@@ -75,7 +75,11 @@ next to the receiver's grid.
 
 The node sends LANE_CAN every lane step (125 ms by default) while the
 lanes run. The first eight are dark: they are the columns of the empty
-lane that the first colours push out. New colours keep away from red.
+lane that the first wave pushes out. After them come the waves, each
+one colour over eight columns that grows bright and fades again (see
+"The lanes" in README.md). Bytes 2 to 4 carry the column's colour at
+the wave's brightness, before the sender scales it for its own pixels.
+No wave is red, orange or pink.
 
 The incoming lane moves one column for each LANE_T1S, so it moves in
 step with the 10BASE-T1S node's grid. A gap in the sequence numbers is

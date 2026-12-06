@@ -61,7 +61,8 @@ The firmware scales every colour so that no channel goes above the
 setting `NODE_PIXEL_MAX` in the grid and `NODE_RING_PIXEL_MAX` in the
 ring. The ring sits behind a diffuser and runs at full brightness: its
 8 pixels draw much less than the grid's 64. At the defaults the chain
-can take its current from the XIAO's 5V pin. For a brighter grid, give
+can take its current from the XIAO's 5V pin, which comes from USB. The
+grid's default, 160, is the highest for that. For a brighter grid, give
 the chain its own 5 V supply and join its GND to the XIAO's GND.
 
 ## Building and flashing
@@ -99,7 +100,7 @@ build_flags =
 |---|---|---|
 | `NODE_PIN_SCK`, `NODE_PIN_MISO`, `NODE_PIN_MOSI`, `NODE_PIN_CS`, `NODE_PIN_INT` | as in the wiring table | |
 | `NODE_PIN_PIXELS`, `NODE_PIN_BUTTON` | as in the wiring table | |
-| `NODE_PIXEL_MAX` | 32 | The brightest channel value of the grid, 1 to 255. The same on the 10BASE-T1S node, so both grids look alike |
+| `NODE_PIXEL_MAX` | 160 | The brightest channel value of the grid, 1 to 255. The same on the 10BASE-T1S node, so both grids look alike. Go higher only with a separate 5 V supply for the chain |
 | `NODE_RING_PIXEL_MAX` | 255 | The brightest channel value of the ring, 1 to 255 |
 | `NODE_T1S_LEFT` | 1 | 1 if the 10BASE-T1S node's grid stands left of this one, 0 if right |
 | `NODE_LANE_MS` | 125 | Time of one lane step in milliseconds. The same on the 10BASE-T1S node |
@@ -156,13 +157,29 @@ rows 5-7|  gone <-------  |  |  <-------  new  |   LANE_CAN, through the gateway
         +-----------------+  +-----------------+
 ```
 
-In the bottom rows, a new colour enters at the node's far edge every
-lane step and the columns move one step toward the other grid. The
-column that leaves goes out as LANE_CAN, for the other node to take in
-at its near edge. In the top rows the node takes each LANE_T1S column in
-at its near edge and moves the lane one step, so both halves move
-together. When the 10BASE-T1S node goes quiet, the gateway's substitute
-frame fills the top rows with red until real columns come again.
+In the bottom rows, the next column of a wave enters at the node's far
+edge every lane step and the columns move one step toward the other
+grid. The column that leaves goes out as LANE_CAN, for the other node to
+take in at its near edge. In the top rows the node takes each LANE_T1S
+column in at its near edge and moves the lane one step, so both halves
+move together. When the 10BASE-T1S node goes quiet, the gateway's
+substitute frame fills the top rows with red until real columns come
+again.
+
+The colours come in waves. A wave is one colour over 8 columns, the
+width of one grid. It is dim at both ends and bright in the middle, so
+the eye follows one colour from one grid to the other. Column `i` of a
+wave, 0 to 7, has its colour at the brightness
+`0.5 - 0.5 * cos(2 * pi * (i + 0.5) / 8)`, a raised cosine. Each wave
+has the next colour of green, cyan, blue, violet, purple and yellow,
+and green follows yellow. This node starts at violet and the
+10BASE-T1S node at green, half the list away, so the two lanes show
+different colours. No wave is red, orange or pink, because red means
+that a node went quiet.
+
+A LANE_CAN frame carries the column's colour at the wave's brightness,
+so the other node and any screen that shows the frames show the same
+wave.
 
 ### The grid's layout
 
@@ -182,6 +199,13 @@ keeps the layout in flash and takes it from the serial port.
    `grid check` shows the pattern again.
 4. `grid off` shows the lanes again.
 
+A grid that shows the picture on its side or upside down needs no new
+reading of the chain pattern. `grid rot` turns the picture a quarter
+turn clockwise, as it is seen. `grid rot ccw` turns it a quarter turn
+the other way, and `grid rot 180` half round. The node finds the layout
+that shows the picture turned, keeps it in flash and prints it. The
+grid goes on showing what it showed, turned.
+
 The default layout is `tl right`. The 10BASE-T1S node takes the same
 command on its console.
 
@@ -195,7 +219,7 @@ self-test.
 | Ring amber | The CAN controller does not run. The log says why, and the node tries again every second |
 | Ring in a colour, or off | The light |
 | Grid dark | The lanes are stopped |
-| Grid top and bottom rows moving | The lanes run |
+| Waves of colour moving in the grid's top and bottom rows | The lanes run |
 | Top rows filling with red | The substitute: the 10BASE-T1S node has gone quiet |
 
 ## Serial log and commands
@@ -210,6 +234,7 @@ each ended by Enter:
 | `s` | Prints the status: CAN error counters, frames sent and dropped, the light, the lanes, and counts of the frames taken |
 | `grid` | Shows the grid's chain pattern |
 | `grid <corner> <way> [serp]` | Sets the grid's layout, keeps it in flash and shows the check pattern (see "The grid's layout") |
+| `grid rot [ccw \| 180]` | Turns the picture a quarter turn clockwise, a quarter turn the other way or half round, keeps the new layout in flash and prints it (see "The grid's layout") |
 | `grid check` | Shows the check pattern with the layout in use |
 | `grid off` | Shows the lanes again |
 | `h` | Help |

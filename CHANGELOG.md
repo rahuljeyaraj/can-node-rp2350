@@ -28,14 +28,23 @@ The first release.
   node through a gateway: LANE_CAN out, LANE_T1S in, and LANE_CMD to
   start and stop them. The gateway's substitute frame fills the incoming
   lane until real columns come again.
+- The outgoing lane is a train of waves: one colour over a grid's width,
+  dim at both ends and bright in the middle (a raised cosine), then the
+  next colour of green, cyan, blue, violet, purple and yellow. This node
+  starts at violet, the 10BASE-T1S node at green. No wave is red,
+  orange or pink, so red still means a node went quiet. LANE_CAN
+  carries each column at the wave's brightness.
 - The pixel chain shows red, green and blue at start-up as a self-test.
   The ring shows amber while the CAN controller does not run.
 - Settings for the pins, the brightest channel values of the grid and
   the ring, the side of the 10BASE-T1S node's grid, the lane step, the
   LIGHT_STATE period, the light's first colour and the debounce time. The ring, behind a diffuser, runs at full
-  brightness by default, and the light starts yellow.
+  brightness by default, and the light starts yellow. The grid's
+  brightest channel value is 160 by default, the highest for a chain fed
+  from USB.
 - Serial commands for the status and the grid's layout. `grid` shows
   the chain pattern, `grid <corner> <way> [serp]` sets the layout as it
-  is seen and keeps it in flash, and `grid check` shows a check
+  is seen and keeps it in flash, `grid rot [ccw | 180]` turns the
+  picture and keeps the turned layout, and `grid check` shows a check
   pattern. The same command is on the 10BASE-T1S node.
 - Host tests of the node's logic and the grid layout.
