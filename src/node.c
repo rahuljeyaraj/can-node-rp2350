@@ -34,10 +34,12 @@ static const uint8_t wave[] = { 10, 79, 176, 245, 245, 176, 79, 10 };
 _Static_assert(sizeof(wave) == NODE_GRID, "one wave is one grid wide");
 
 /*
- * The waves' colours, in turn. None is red, orange or pink: red is the
- * colour of the gateway's substitute frame, so a red column always means
- * a source went quiet. Yellow has less green than red, as a WS2812's
- * green looks brighter than its red.
+ * The waves' colours. Each wave takes one of them at random, never the
+ * colour of the wave before, so the two nodes' lanes do not show the same
+ * order. None is red, orange or pink: red is the colour of the gateway's
+ * substitute frame, so a red column always means a source went quiet.
+ * Yellow has less green than red, as a WS2812's green looks brighter than
+ * its red.
  */
 static const struct rgb palette[] = {
 	{ 0, 255, 0 },	 /* green */
@@ -48,14 +50,39 @@ static const struct rgb palette[] = {
 	{ 255, 200, 0 }, /* yellow */
 };
 #define PALETTE_N (sizeof(palette) / sizeof(palette[0]))
-/*
- * The first wave's colour: violet. The T1S node starts at green, half the
- * palette away, so two lanes started together never show the same colour
- * at once.
- */
-#define WAVE_FIRST 3
 
 static const struct rgb off = { 0, 0, 0 };
+
+/*
+ * The next number of the generator that picks the waves' colours, a
+ * 32-bit xorshift generator with the shifts 13, 17 and 5 (Marsaglia,
+ * "Xorshift RNGs", 2003). conf.seed starts it, so the firmware gives it a
+ * number from the chip's random number generator and the host tests a
+ * fixed one.
+ */
+static uint32_t
+next_rand(struct node *n)
+{
+	uint32_t x;
+
+	x = n->rand;
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	n->rand = x;
+	return (x);
+}
+
+/* Starts a new wave, in a colour picked at random from the other five. */
+static void
+new_wave(struct node *n)
+{
+	uint32_t other;
+
+	other = 1 + next_rand(n) % (PALETTE_N - 1);
+	n->out_wave = (uint8_t)((n->out_wave + other) % PALETTE_N);
+	n->out_step = 0;
+}
 
 bool
 node_due(uint32_t now, uint32_t when)
@@ -93,10 +120,8 @@ new_colour(struct node *n)
 
 	c = palette[n->out_wave];
 	level = wave[n->out_step];
-	if (++n->out_step == NODE_GRID) {
-		n->out_step = 0;
-		n->out_wave = (uint8_t)((n->out_wave + 1) % PALETTE_N);
-	}
+	if (++n->out_step == NODE_GRID)
+		new_wave(n);
 	return (
 	    (struct rgb) { dim(c.r, level), dim(c.g, level), dim(c.b, level) });
 }
@@ -130,8 +155,9 @@ lanes_clear(struct node *n)
 	n->in_seq_ok = false;
 	n->sub = false;
 	n->out_now = false;
-	n->out_wave = WAVE_FIRST;
-	n->out_step = 0;
+	/* A wave cut short is not finished later. The next is another one. */
+	if (n->out_step != 0)
+		new_wave(n);
 }
 
 void
@@ -144,6 +170,9 @@ node_init(struct node *n, const struct node_conf *conf, uint32_t now)
 	n->state_now = true;
 	n->next_state_ms = now + conf->state_ms;
 	n->btn_since = now;
+	/* A xorshift generator started at 0 stays at 0. */
+	n->rand = conf->seed != 0 ? conf->seed : 1;
+	n->out_wave = (uint8_t)(next_rand(n) % PALETTE_N);
 	lanes_clear(n);
 	n->dirty = true;
 }

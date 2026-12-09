@@ -38,6 +38,7 @@
 #include <SPI.h>
 #include <hardware/gpio.h>
 #include <hardware/watchdog.h>
+#include <pico/rand.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -781,6 +782,10 @@ setup(void)
 	conf.light_rgb.g = (NODE_LIGHT_RGB >> 8) & 0xff;
 	conf.light_rgb.b = NODE_LIGHT_RGB & 0xff;
 	conf.t1s_left = NODE_T1S_LEFT != 0;
+	/* The Pico SDK's get_rand_32() draws on the RP2350's true random
+	 * number generator, so each start gives the waves another order of
+	 * colours. */
+	conf.seed = get_rand_32();
 	now = millis();
 	node_init(&logic, &conf, now);
 

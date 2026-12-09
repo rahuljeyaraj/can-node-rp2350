@@ -76,8 +76,9 @@ next to the receiver's grid.
 The node sends LANE_CAN every lane step (125 ms by default) while the
 lanes run. The first eight are dark: they are the columns of the empty
 lane that the first wave pushes out. After them come the waves, each
-one colour over eight columns that grows bright and fades again (see
-"The lanes" in README.md). Bytes 2 to 4 carry the column's colour at
+one colour over eight columns that grows bright and fades again. The
+sender picks each wave's colour at random (see "The lanes" in
+README.md). Bytes 2 to 4 carry the column's colour at
 the wave's brightness, before the sender scales it for its own pixels.
 No wave is red, orange or pink.
 

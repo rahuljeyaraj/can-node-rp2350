@@ -17,6 +17,8 @@
 #define STATE_MS    500
 #define DEBOUNCE_MS 20
 #define T0	    1000
+/* Any fixed seed, so the tests see the same colours on every run. */
+#define SEED 0x5c3e9d21u
 
 static const struct rgb black = { 0, 0, 0 };
 static const struct rgb red = { 255, 0, 0 };
@@ -33,6 +35,7 @@ conf(bool t1s_left)
 	c.debounce_ms = DEBOUNCE_MS;
 	c.light_rgb = (struct rgb) { 255, 255, 255 };
 	c.t1s_left = t1s_left;
+	c.seed = SEED;
 	return (c);
 }
 
@@ -44,17 +47,24 @@ same(struct rgb a, struct rgb b)
 
 /* A node after start-up, with the start-up LIGHT_STATE already taken. */
 static void
-start(struct node *n, bool t1s_left)
+start_seed(struct node *n, bool t1s_left, uint32_t seed)
 {
 	struct node_conf c;
 	struct frame f;
 
 	c = conf(t1s_left);
+	c.seed = seed;
 	node_init(n, &c, T0);
 	while (node_tx(n, &f))
 		;
 	(void)node_events(n);
 	(void)node_dirty(n);
+}
+
+static void
+start(struct node *n, bool t1s_left)
+{
+	start_seed(n, t1s_left, SEED);
 }
 
 static struct frame
@@ -316,21 +326,22 @@ test_lanes_still(void)
 }
 
 /*
- * The waves' colours in turn, as README.md lists them: green, cyan, blue,
- * violet, purple and yellow. This node starts at violet, half the palette
- * away from the T1S node's green.
+ * The waves' colours, as README.md lists them: green, cyan, blue, violet,
+ * purple and yellow.
  */
-static const struct rgb waves[] = {
-	{ 96, 0, 255 },	 /* violet */
-	{ 192, 0, 255 }, /* purple */
-	{ 255, 200, 0 }, /* yellow */
+static const struct rgb colours[] = {
 	{ 0, 255, 0 },	 /* green */
 	{ 0, 255, 255 }, /* cyan */
 	{ 0, 0, 255 },	 /* blue */
+	{ 96, 0, 255 },	 /* violet */
+	{ 192, 0, 255 }, /* purple */
+	{ 255, 200, 0 }, /* yellow */
 };
-#define WAVES (int)(sizeof(waves) / sizeof(waves[0]))
-/* Every colour, and the first again. */
-#define STEPS ((WAVES + 1) * NODE_GRID)
+#define COLOURS (int)(sizeof(colours) / sizeof(colours[0]))
+/* The steps of test_lane_out(), eight waves. */
+#define STEPS (8 * NODE_GRID)
+/* The waves of test_wave_colours(), enough to see each colour often. */
+#define WAVES 120
 
 /* Column i of a wave: 255 * (0.5 - 0.5 * cos(2 pi (i + 0.5) / 8)). */
 static unsigned
@@ -348,16 +359,24 @@ dim(uint8_t v, unsigned l)
 	return ((uint8_t)((v * l + 127) / 255));
 }
 
-/* The column that enters at step s of the lanes: wave s / 8, column s % 8. */
-static struct rgb
-wave_column(int s)
+/*
+ * The colour whose column i of a wave c is, an index into colours[], or
+ * -1 if c is no such column.
+ */
+static int
+colour_of(struct rgb c, int i)
 {
-	struct rgb c;
+	struct rgb k;
 	unsigned l;
 
-	c = waves[(s / NODE_GRID) % WAVES];
-	l = level(s % NODE_GRID);
-	return ((struct rgb) { dim(c.r, l), dim(c.g, l), dim(c.b, l) });
+	l = level(i);
+	for (int n = 0; n < COLOURS; n++) {
+		k = colours[n];
+		k = (struct rgb) { dim(k.r, l), dim(k.g, l), dim(k.b, l) };
+		if (same(c, k))
+			return (n);
+	}
+	return (-1);
 }
 
 /* The hue of c in degrees, 0 to 360; red is 0. */
@@ -426,6 +445,7 @@ test_lane_out(void)
 	struct frame f;
 	uint32_t t;
 	struct rgb c;
+	int k, wave_k;
 
 	start(&n, true);
 	t = T0 + 10;
@@ -433,10 +453,18 @@ test_lane_out(void)
 	CHECK(n.lanes_on);
 	CHECK(node_events(&n) == NODE_EV_LANES_ON);
 
+	wave_k = -1;
 	for (int step = 0; step < STEPS; step++) {
 		node_tick(&n, t + (uint32_t)step * LANE_MS);
 		entered[step] = n.out[0];
-		CHECK(same(entered[step], wave_column(step)));
+		/* Each wave is one colour, another than the wave before. */
+		k = colour_of(entered[step], step % NODE_GRID);
+		CHECK(k >= 0);
+		if (step % NODE_GRID == 0)
+			CHECK(k != wave_k);
+		else
+			CHECK(k == wave_k);
+		wave_k = k;
 		CHECK(!reddish(entered[step]));
 		CHECK(take_lane(&n, &f));
 		CHECK(f.id == FRAME_LANE_CAN);
@@ -468,11 +496,113 @@ test_lane_out(void)
 		for (int x = 0; x < NODE_GRID; x++)
 			CHECK(same(grid[y][x], black));
 
-	/* Started again, the lanes start again with the first wave. */
+	/* Started again, the lanes start with the first column of a wave. */
 	lane_cmd(&n, t + STEPS * LANE_MS, 0);
 	lane_cmd(&n, t + STEPS * LANE_MS, 1);
 	node_tick(&n, t + STEPS * LANE_MS);
-	CHECK(same(n.out[0], wave_column(0)));
+	CHECK(colour_of(n.out[0], 0) >= 0);
+}
+
+/* The colours of the first count waves of lanes started with seed. */
+static void
+wave_order(uint32_t seed, int k[], int count)
+{
+	struct node n;
+	uint32_t t;
+
+	start_seed(&n, true, seed);
+	t = T0;
+	lane_cmd(&n, t, 1);
+	for (int w = 0; w < count; w++) {
+		for (int i = 0; i < NODE_GRID; i++) {
+			node_tick(&n, t);
+			t += LANE_MS;
+		}
+		k[w] = colour_of(n.out[0], NODE_GRID - 1);
+	}
+}
+
+/*
+ * The waves take every colour, each about as often as the others, and
+ * never the colour of the wave before.
+ */
+static void
+test_wave_colours(void)
+{
+	int k[WAVES], seen[COLOURS];
+
+	memset(seen, 0, sizeof(seen));
+	wave_order(SEED, k, WAVES);
+	for (int w = 0; w < WAVES; w++) {
+		CHECK(k[w] >= 0);
+		if (k[w] < 0)
+			return;
+		seen[k[w]]++;
+		if (w > 0)
+			CHECK(k[w] != k[w - 1]);
+	}
+	/* WAVES / COLOURS of each is the mean. Half of it is plenty. */
+	for (int i = 0; i < COLOURS; i++)
+		CHECK(seen[i] >= WAVES / COLOURS / 2);
+}
+
+/*
+ * The seed decides the order: the same seed gives the same colours,
+ * another seed other colours. A seed of 0 still gives random colours,
+ * not the palette in turn.
+ */
+static void
+test_seeds(void)
+{
+	enum { N = 16 };
+	int a[N], b[N];
+	bool in_turn;
+
+	wave_order(SEED, a, N);
+	wave_order(SEED, b, N);
+	CHECK(memcmp(a, b, sizeof(a)) == 0);
+	wave_order(SEED + 1, b, N);
+	CHECK(memcmp(a, b, sizeof(a)) != 0);
+
+	wave_order(0, a, N);
+	in_turn = true;
+	for (int w = 1; w < N; w++) {
+		CHECK(a[w] >= 0 && a[w] != a[w - 1]);
+		if (a[w] != (a[w - 1] + 1) % COLOURS)
+			in_turn = false;
+	}
+	CHECK(!in_turn);
+}
+
+/*
+ * Stopped and started again, the lanes never start with the colour of
+ * the last wave, whether it was cut short or whole.
+ */
+static void
+test_restart_colour(void)
+{
+	struct node n;
+	uint32_t t;
+	int last, k;
+
+	for (uint32_t seed = 1; seed <= 20; seed++) {
+		for (int i = 1; i <= NODE_GRID; i++) {
+			start_seed(&n, true, seed);
+			t = T0;
+			lane_cmd(&n, t, 1);
+			for (int s = 0; s < i; s++) {
+				node_tick(&n, t);
+				t += LANE_MS;
+			}
+			last = colour_of(n.out[0], i - 1);
+			lane_cmd(&n, t, 0);
+			lane_cmd(&n, t, 1);
+			node_tick(&n, t);
+			k = colour_of(n.out[0], 0);
+			CHECK(last >= 0 && k >= 0);
+			CHECK(k != last);
+		}
+	}
 }
 
 /* The incoming lane moves one column per LANE_T1S and counts gaps. */
@@ -620,6 +750,9 @@ main(void)
 	T_RUN(test_lanes_still);
 	T_RUN(test_wave_shape);
 	T_RUN(test_lane_out);
+	T_RUN(test_wave_colours);
+	T_RUN(test_seeds);
+	T_RUN(test_restart_colour);
 	T_RUN(test_lane_in);
 	T_RUN(test_substitute);
 	T_RUN(test_lane_cmd);
