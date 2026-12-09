@@ -59,6 +59,7 @@ struct node_conf {
 	uint32_t debounce_ms; /* the button must be steady this long */
 	struct rgb light_rgb; /* the light's colour before any LIGHT_CMD */
 	bool t1s_left;	      /* the T1S node's grid is left of this one */
+	uint32_t seed;	      /* seeds the waves' random colours */
 };
 
 struct node_stats {
@@ -107,6 +108,7 @@ struct node {
 	uint8_t out_seq;
 	uint8_t out_wave; /* the colour of the wave that enters */
 	uint8_t out_step; /* that wave's columns already in */
+	uint32_t rand;	  /* picks the next wave's colour */
 
 	struct node_stats stats;
 	uint32_t events;
