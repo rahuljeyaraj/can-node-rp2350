@@ -62,7 +62,7 @@ setting `NODE_PIXEL_MAX` in the grid and `NODE_RING_PIXEL_MAX` in the
 ring. The ring sits behind a diffuser and runs at full brightness: its
 8 pixels draw much less than the grid's 64. At the defaults the chain
 can take its current from the XIAO's 5V pin, which comes from USB. The
-grid's default is 64, a quarter of full, so that it does not burn out
+grid's default is 26, a tenth of full, so that it does not burn out
 white on camera. Up to 160 is fine from USB. For a brighter grid, give
 the chain its own 5 V supply and join its GND to the XIAO's GND.
 
@@ -101,7 +101,7 @@ build_flags =
 |---|---|---|
 | `NODE_PIN_SCK`, `NODE_PIN_MISO`, `NODE_PIN_MOSI`, `NODE_PIN_CS`, `NODE_PIN_INT` | as in the wiring table | |
 | `NODE_PIN_PIXELS`, `NODE_PIN_BUTTON` | as in the wiring table | |
-| `NODE_PIXEL_MAX` | 64 | The brightest channel value of the grid, 1 to 255. The same on the 10BASE-T1S node, so both grids look alike. Go higher only with a separate 5 V supply for the chain |
+| `NODE_PIXEL_MAX` | 26 | The brightest channel value of the grid, 1 to 255. The same on the 10BASE-T1S node, so both grids look alike. Go higher only with a separate 5 V supply for the chain |
 | `NODE_RING_PIXEL_MAX` | 255 | The brightest channel value of the ring, 1 to 255 |
 | `NODE_T1S_LEFT` | 1 | 1 if the 10BASE-T1S node's grid stands left of this one, 0 if right |
 | `NODE_LANE_MS` | 125 | Time of one lane step in milliseconds. The same on the 10BASE-T1S node |
