@@ -41,8 +41,9 @@ The first release.
   the ring, the side of the 10BASE-T1S node's grid, the lane step, the
   LIGHT_STATE period, the light's first colour and the debounce time. The ring, behind a diffuser, runs at full
   brightness by default, and the light starts yellow. The grid's
-  brightest channel value is 160 by default, the highest for a chain fed
-  from USB.
+  brightest channel value is 64 by default, a quarter of full, so that
+  it does not burn out white on camera. Up to 160 suits a chain fed from
+  USB.
 - Serial commands for the status and the grid's layout. `grid` shows
   the chain pattern, `grid <corner> <way> [serp]` sets the layout as it
   is seen and keeps it in flash, `grid rot [ccw | 180]` turns the

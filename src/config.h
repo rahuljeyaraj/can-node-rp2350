@@ -45,11 +45,12 @@
 
 /*
  * Every grid colour is scaled so no channel goes above this, 1 to 255.
- * The default suits a chain fed from the XIAO's USB port. Go higher only
- * with a separate 5 V supply for the chain.
+ * The default, a quarter of full, keeps the grid from burning out white
+ * on camera. Up to 160 suits a chain fed from the XIAO's USB port. Go
+ * higher only with a separate 5 V supply for the chain.
  */
 #ifndef NODE_PIXEL_MAX
-#define NODE_PIXEL_MAX 160
+#define NODE_PIXEL_MAX 64
 #endif
 /* The same for the ring, which sits behind a diffuser, 1 to 255. */
 #ifndef NODE_RING_PIXEL_MAX
