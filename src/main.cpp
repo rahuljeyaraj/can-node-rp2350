@@ -169,11 +169,20 @@ say(const char *fmt, ...)
 
 /* ---------- pixels ---------- */
 
-/* Scales a channel so that 255 becomes max. */
+/*
+ * Scales a channel so that 255 becomes max. A channel that is on stays at
+ * least 1, so a dim colour keeps its hue: at a low max the faded edge of
+ * a yellow wave would otherwise lose its green and show red.
+ */
 static uint8_t
 scale(uint8_t v, unsigned max)
 {
-	return ((uint8_t)((v * max + 127) / 255));
+	unsigned s;
+
+	s = (v * max + 127) / 255;
+	if (s == 0 && v != 0)
+		s = 1;
+	return ((uint8_t)s);
 }
 
 /* Sets pixel i of the chain: the ring up to NODE_RING, then the grid. */
