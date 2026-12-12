@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
 The first release.
 
 ### Added
@@ -50,3 +52,6 @@ The first release.
   picture and keeps the turned layout, and `grid check` shows a check
   pattern. The same command is on the 10BASE-T1S node.
 - Host tests of the node's logic and the grid layout.
+
+[unreleased]: https://github.com/rahuljeyaraj/can-node-rp2350/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/rahuljeyaraj/can-node-rp2350/releases/tag/v0.1.0
